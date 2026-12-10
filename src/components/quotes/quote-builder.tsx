@@ -561,7 +561,7 @@ export function QuoteBuilder({ refData, org, quoteId, initial, existing, detailA
 
   // Order total drives the payment-schedule preview (deposit excluded — the
   // schedule is its own breakdown of what's collected and when).
-  const orderTotal = computeQuoteTotals(lines.map(lineToCalc), {
+  const previewTotals = computeQuoteTotals(lines.map(lineToCalc), {
     discountType: adjustments.discountType,
     discountValue: Number(adjustments.discountValue) || 0,
     depositType: adjustments.depositType,
@@ -569,11 +569,17 @@ export function QuoteBuilder({ refData, org, quoteId, initial, existing, detailA
     shippingAmount: Number(adjustments.shippingAmount) || 0,
     taxRate: adjustments.taxRate,
     isTaxExempt: adjustments.isTaxExempt,
-  }).total;
+  });
   const schedulePreview = meta.paymentSchedule
     ? scheduleFor(
         { id: "", name: "", isDefault: false, installments: meta.paymentSchedule },
-        orderTotal,
+        {
+          total: previewTotals.total,
+          subtotal: previewTotals.subtotal,
+          discountAmount: previewTotals.discountAmount,
+          taxRate: adjustments.taxRate,
+          isTaxExempt: adjustments.isTaxExempt,
+        },
       )
     : [];
 

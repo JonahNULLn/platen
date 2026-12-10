@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { ConfirmDialog } from "@/components/common/confirm-dialog";
 import { MoneyInput } from "@/components/forms/money-input";
+import { PaymentLinkButton } from "@/components/invoices/payment-link-button";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -128,6 +129,11 @@ export function PaymentsCard({
             </Button>
           ) : null}
         </div>
+        {canManage && amountDue > 0 ? (
+          <div className="pt-2">
+            <PaymentLinkButton invoiceId={invoiceId} />
+          </div>
+        ) : null}
       </CardHeader>
       <CardContent>
         {payments.length === 0 ? (

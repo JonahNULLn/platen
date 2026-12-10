@@ -42,6 +42,8 @@ type InvoiceRow = {
   customer_email: string | null;
   subtotal: string;
   discount_amount: string;
+  tax_rate: string | null;
+  is_tax_exempt: boolean;
   shipping_amount: string;
   tax_amount: string;
   total: string;
@@ -75,7 +77,7 @@ export default async function InvoiceDetailPage({
   const { data: invoice } = await supabase
     .from("invoices")
     .select(
-      "id, invoice_number, status, issue_date, due_date, purchase_order, shipping_mode, shipping_cap, shipping_actual, shipments, customer_name, customer_company, customer_email, subtotal, discount_amount, shipping_amount, tax_amount, total, amount_paid, amount_due, payment_terms, payment_schedule",
+      "id, invoice_number, status, issue_date, due_date, purchase_order, shipping_mode, shipping_cap, shipping_actual, shipments, customer_name, customer_company, customer_email, subtotal, discount_amount, tax_rate, is_tax_exempt, shipping_amount, tax_amount, total, amount_paid, amount_due, payment_terms, payment_schedule",
     )
     .eq("id", id)
     .eq("tenant_id", ctx.orgId)
@@ -132,7 +134,13 @@ export default async function InvoiceDetailPage({
   } = schedule.length > 0
     ? scheduleWithDates(
         schedule,
-        Number(invoice.total),
+        {
+          total: Number(invoice.total),
+          subtotal: Number(invoice.subtotal),
+          discountAmount: Number(invoice.discount_amount),
+          taxRate: Number(invoice.tax_rate ?? 0),
+          isTaxExempt: invoice.is_tax_exempt,
+        },
         Number(invoice.amount_paid),
         invoice.issue_date,
         today,

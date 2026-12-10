@@ -32,6 +32,10 @@ type InvoiceRow = {
   customer_name: string | null;
   customer_company: string | null;
   total: string;
+  subtotal: string;
+  discount_amount: string;
+  tax_rate: string | null;
+  is_tax_exempt: boolean;
   amount_due: string | null;
   amount_paid: string;
   payment_schedule: PaymentInstallment[] | null;
@@ -75,7 +79,7 @@ export default async function InvoicesPage({
   let query = supabase
     .from("invoices")
     .select(
-      "id, invoice_number, status, issue_date, customer_name, customer_company, total, amount_due, amount_paid, payment_schedule, customers(logo_url), jobs(status)",
+      "id, invoice_number, status, issue_date, customer_name, customer_company, total, subtotal, discount_amount, tax_rate, is_tax_exempt, amount_due, amount_paid, payment_schedule, customers(logo_url), jobs(status)",
     )
     .eq("tenant_id", orgId)
     .order("created_at", { ascending: false });
@@ -94,7 +98,13 @@ export default async function InvoicesPage({
     if (sched.length === 0) return inv.status;
     const { anyOverdue } = scheduleWithDates(
       sched,
-      Number(inv.total),
+      {
+        total: Number(inv.total),
+        subtotal: Number(inv.subtotal),
+        discountAmount: Number(inv.discount_amount),
+        taxRate: Number(inv.tax_rate ?? 0),
+        isTaxExempt: inv.is_tax_exempt,
+      },
       Number(inv.amount_paid),
       inv.issue_date,
       today,

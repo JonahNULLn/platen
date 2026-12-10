@@ -10,7 +10,25 @@
  *
  * This module is pure (no DB) so it can back both the mock and, later, the
  * persisted version + the quote/invoice schedule math.
+ *
+ * Dollar amounts come from ./schedule.ts: percentages apply to the order
+ * without shipping and its tax, and shipping lands on the last installment.
+ * The Pay Site uses the same file, so both always show the same numbers.
  */
+
+import { type ScheduleMoney, installmentAmounts } from "./schedule";
+
+/**
+ * What a schedule is measured against: an invoice or quote's money, or a bare
+ * total (a sample with no shipping, like the settings preview).
+ */
+export type ScheduleBasis = number | ScheduleMoney;
+
+function toMoney(basis: ScheduleBasis): ScheduleMoney {
+  return typeof basis === "number"
+    ? { total: basis, subtotal: basis, discountAmount: 0, taxRate: 0, isTaxExempt: true }
+    : basis;
+}
 
 export type PaymentTrigger =
   | "at_order"
@@ -73,11 +91,12 @@ export type ScheduledInstallment = PaymentInstallment & {
   dueLabel: string;
 };
 
-/** Resolve a term into concrete amounts + due labels for a sample total. */
-export function scheduleFor(term: PaymentTerm, total: number): ScheduledInstallment[] {
-  return term.installments.map((inst) => ({
+/** Resolve a term into concrete amounts + due labels. */
+export function scheduleFor(term: PaymentTerm, basis: ScheduleBasis): ScheduledInstallment[] {
+  const amounts = installmentAmounts(term.installments, toMoney(basis));
+  return term.installments.map((inst, i) => ({
     ...inst,
-    amount: installmentAmount(inst, total),
+    amount: amounts[i] ?? 0,
     dueLabel: triggerLabel(inst.trigger, inst.netDays),
   }));
 }
@@ -97,13 +116,14 @@ export type AllocatedInstallment = ScheduledInstallment & {
  */
 export function allocateSchedule(
   installments: PaymentInstallment[],
-  total: number,
+  basis: ScheduleBasis,
   amountPaid: number,
 ): { rows: AllocatedInstallment[]; nextDue: AllocatedInstallment | null } {
+  const amounts = installmentAmounts(installments, toMoney(basis));
   let pool = Math.max(0, amountPaid);
   let foundNext = false;
-  const rows: AllocatedInstallment[] = installments.map((inst) => {
-    const amount = installmentAmount(inst, total);
+  const rows: AllocatedInstallment[] = installments.map((inst, i) => {
+    const amount = amounts[i] ?? 0;
     const applied = Math.min(pool, amount);
     pool -= applied;
     const remaining = Math.max(0, amount - applied);
@@ -167,12 +187,12 @@ export type DatedInstallment = AllocatedInstallment & {
  */
 export function scheduleWithDates(
   installments: PaymentInstallment[],
-  total: number,
+  basis: ScheduleBasis,
   amountPaid: number,
   issueDate: string,
   today: string,
 ): { rows: DatedInstallment[]; nextDue: DatedInstallment | null; anyOverdue: boolean } {
-  const { rows, nextDue } = allocateSchedule(installments, total, amountPaid);
+  const { rows, nextDue } = allocateSchedule(installments, basis, amountPaid);
   const dated: DatedInstallment[] = rows.map((r) => {
     const dueDate = installmentDueDate(r, issueDate);
     const overdue = r.remaining > 0.005 && dueDate !== null && dueDate < today;
