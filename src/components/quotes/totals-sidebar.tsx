@@ -70,7 +70,7 @@ export function TotalsSidebar({
   const taxPercent = (adjustments.taxRate * 100).toFixed(2);
 
   return (
-    <Card className="sticky top-4">
+    <Card>
       <CardHeader>
         <CardTitle>Totals</CardTitle>
       </CardHeader>

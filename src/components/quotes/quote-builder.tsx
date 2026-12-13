@@ -3,10 +3,11 @@
 import { ChevronDown, Eye, FileText, Plus } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/common/page-header";
+import { ScrollColumn } from "@/components/common/scroll-column";
 import { CustomerSection, type CustomerSlice } from "@/components/quotes/customer-section";
 import { LineItemCard } from "@/components/quotes/line-item-card";
 import { ProductPickerDialog } from "@/components/quotes/product-picker-dialog";
@@ -238,6 +239,23 @@ function newFeeLine(fee: RefFee): BuilderLine {
 
 export function QuoteBuilder({ refData, org, quoteId, initial, existing, detailActions }: Props) {
   const router = useRouter();
+
+  // Side columns stick just below the pinned header (plus the usual 24px gap),
+  // so track its height — the subtitle and actions can wrap.
+  const headerRef = useRef<HTMLDivElement>(null);
+  const [columnTop, setColumnTop] = useState(0);
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const measure = () => {
+      const top = Number.parseFloat(getComputedStyle(el).top);
+      setColumnTop((Number.isNaN(top) ? 0 : top) + el.offsetHeight + 24);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const [customer, setCustomer] = useState<CustomerSlice>(initial?.customer ?? emptyCustomer());
   const [adjustments, setAdjustments] = useState<AdjustmentsSlice>(
@@ -585,200 +603,203 @@ export function QuoteBuilder({ refData, org, quoteId, initial, existing, detailA
 
   return (
     <>
-      <PageHeader
-        title={existing ? `Quote ${existing.quoteNumber}` : "New quote"}
-        subtitle={
-          existing ? (
-            <span className="flex items-center gap-2">
-              <QuoteStatusBadge status={existing.status} />
-              {existing.version > 1 ? (
-                <span className="text-xs">Version {existing.version}</span>
-              ) : null}
-            </span>
-          ) : (
-            "Build and price a quote for a customer."
-          )
-        }
-        actions={
-          <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={openPreview} className="gap-1.5">
-              <Eye className="size-4" /> Preview
-            </Button>
-            {detailActions}
-          </div>
-        }
-      />
-
-      <div className="flex flex-col gap-6 lg:flex-row">
-        {/* Left: customer + metadata */}
-        <div className="space-y-6 lg:w-80 lg:shrink-0">
-          <CustomerSection
-            value={customer}
-            onChange={updateCustomer}
-            customers={refData.customers}
-            onSelectCustomer={applyCustomerDefaults}
-          />
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Details</CardTitle>
-              <CardDescription>Dates, notes, terms, and how they'll pay.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-2">
-                  <Label htmlFor="q-date">Quote date</Label>
-                  <Input
-                    id="q-date"
-                    type="date"
-                    value={meta.quoteDate}
-                    onChange={(e) => updateMeta({ quoteDate: e.target.value })}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="q-exp">Expires</Label>
-                  <Input
-                    id="q-exp"
-                    type="date"
-                    value={meta.expiresAt}
-                    onChange={(e) => updateMeta({ expiresAt: e.target.value })}
-                  />
-                </div>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="q-payment-method">Payment method</Label>
-                <Select
-                  value={meta.paymentMethodDefault || DEFAULT_PAYMENT_METHOD}
-                  onValueChange={(v) => updateMeta({ paymentMethodDefault: v })}
-                >
-                  <SelectTrigger id="q-payment-method" className="w-full">
-                    <SelectValue placeholder={DEFAULT_PAYMENT_METHOD} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {PAYMENT_METHODS.map((m) => (
-                      <SelectItem key={m} value={m}>
-                        {m}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="q-payment-terms">Payment terms</Label>
-                <Select
-                  value={
-                    meta.paymentTerms &&
-                    refData.paymentTerms.some((t) => t.name === meta.paymentTerms)
-                      ? meta.paymentTerms
-                      : NO_TERM
-                  }
-                  onValueChange={selectPaymentTerm}
-                >
-                  <SelectTrigger id="q-payment-terms">
-                    <SelectValue placeholder="None" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={NO_TERM}>None</SelectItem>
-                    {refData.paymentTerms.map((t) => (
-                      <SelectItem key={t.id} value={t.name}>
-                        {t.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {schedulePreview.length > 0 ? (
-                  <ul className="space-y-0.5 rounded-md border border-border bg-muted/30 px-2.5 py-2 text-xs">
-                    {schedulePreview.map((inst) => (
-                      <li key={inst.id} className="flex items-center justify-between gap-2">
-                        <span className="text-muted-foreground">
-                          {inst.label || "Installment"} · {inst.dueLabel}
-                        </span>
-                        <span className="font-medium tabular-nums">
-                          {formatCurrency(inst.amount)}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
+      {/* Pinned under the topbar on desktop. -mt-6/pt-6 pulls the page's top
+          padding inside, so content scrolls away behind it rather than
+          showing through the gap above the title. */}
+      <div ref={headerRef} className="-mt-6 bg-background pt-6 lg:sticky lg:top-14 lg:z-20">
+        <PageHeader
+          title={existing ? `Quote ${existing.quoteNumber}` : "New quote"}
+          subtitle={
+            existing ? (
+              <span className="flex items-center gap-2">
+                <QuoteStatusBadge status={existing.status} />
+                {existing.version > 1 ? (
+                  <span className="text-xs">Version {existing.version}</span>
                 ) : null}
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="q-po">Purchase order</Label>
-                <Input
-                  id="q-po"
-                  value={meta.purchaseOrder}
-                  onChange={(e) => updateMeta({ purchaseOrder: e.target.value })}
-                  maxLength={60}
-                  placeholder="Customer's PO number"
-                />
-                <p className="text-xs text-muted-foreground">
-                  Shown on the quote and the invoice — editing it in either place updates both.
-                </p>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="q-notes">Customer-facing notes</Label>
-                <Textarea
-                  id="q-notes"
-                  value={meta.notes}
-                  onChange={(e) => updateMeta({ notes: e.target.value })}
-                  rows={3}
-                  placeholder="Shown on the quote."
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="q-internal">Internal notes</Label>
-                <Textarea
-                  id="q-internal"
-                  value={meta.internalNotes}
-                  onChange={(e) => updateMeta({ internalNotes: e.target.value })}
-                  rows={2}
-                  placeholder="Not shown to the customer."
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="q-terms">Terms</Label>
-                <Textarea
-                  id="q-terms"
-                  value={meta.terms}
-                  onChange={(e) => updateMeta({ terms: e.target.value })}
-                  rows={4}
-                  placeholder="Conditions printed on the quote (validity, deposit, artwork approval, etc.)."
-                />
-              </div>
-            </CardContent>
-          </Card>
+              </span>
+            ) : (
+              "Build and price a quote for a customer."
+            )
+          }
+          actions={
+            <div className="flex items-center gap-2">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button size="sm" className="gap-1.5">
+                    <Plus className="size-4" /> Add line item
+                    <ChevronDown className="size-3.5 opacity-60" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56">
+                  <DropdownMenuItem onClick={() => setPickerOpen(true)}>Product…</DropdownMenuItem>
+                  <DropdownMenuItem onClick={addCustom}>Custom item</DropdownMenuItem>
+                  {refData.fees.length > 0 ? (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuLabel className="text-xs text-muted-foreground">
+                        Fees
+                      </DropdownMenuLabel>
+                      {refData.fees.map((fee) => (
+                        <DropdownMenuItem key={fee.id} onClick={() => addFee(fee)}>
+                          {fee.name}
+                        </DropdownMenuItem>
+                      ))}
+                    </>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <Button variant="outline" size="sm" onClick={openPreview} className="gap-1.5">
+                <Eye className="size-4" /> Preview
+              </Button>
+              {detailActions}
+            </div>
+          }
+        />
+      </div>
+
+      <div className="flex flex-col gap-6 lg:-mb-6 lg:flex-row">
+        {/* Left: customer + metadata */}
+        <div className="lg:w-80 lg:shrink-0">
+          <ScrollColumn offsetTop={columnTop} className="space-y-6">
+            <CustomerSection
+              value={customer}
+              onChange={updateCustomer}
+              customers={refData.customers}
+              onSelectCustomer={applyCustomerDefaults}
+            />
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Details</CardTitle>
+                <CardDescription>Dates, notes, terms, and how they'll pay.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-2">
+                    <Label htmlFor="q-date">Quote date</Label>
+                    <Input
+                      id="q-date"
+                      type="date"
+                      value={meta.quoteDate}
+                      onChange={(e) => updateMeta({ quoteDate: e.target.value })}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="q-exp">Expires</Label>
+                    <Input
+                      id="q-exp"
+                      type="date"
+                      value={meta.expiresAt}
+                      onChange={(e) => updateMeta({ expiresAt: e.target.value })}
+                    />
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="q-payment-method">Payment method</Label>
+                  <Select
+                    value={meta.paymentMethodDefault || DEFAULT_PAYMENT_METHOD}
+                    onValueChange={(v) => updateMeta({ paymentMethodDefault: v })}
+                  >
+                    <SelectTrigger id="q-payment-method" className="w-full">
+                      <SelectValue placeholder={DEFAULT_PAYMENT_METHOD} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {PAYMENT_METHODS.map((m) => (
+                        <SelectItem key={m} value={m}>
+                          {m}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="q-payment-terms">Payment terms</Label>
+                  <Select
+                    value={
+                      meta.paymentTerms &&
+                      refData.paymentTerms.some((t) => t.name === meta.paymentTerms)
+                        ? meta.paymentTerms
+                        : NO_TERM
+                    }
+                    onValueChange={selectPaymentTerm}
+                  >
+                    <SelectTrigger id="q-payment-terms">
+                      <SelectValue placeholder="None" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NO_TERM}>None</SelectItem>
+                      {refData.paymentTerms.map((t) => (
+                        <SelectItem key={t.id} value={t.name}>
+                          {t.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {schedulePreview.length > 0 ? (
+                    <ul className="space-y-0.5 rounded-md border border-border bg-muted/30 px-2.5 py-2 text-xs">
+                      {schedulePreview.map((inst) => (
+                        <li key={inst.id} className="flex items-center justify-between gap-2">
+                          <span className="text-muted-foreground">
+                            {inst.label || "Installment"} · {inst.dueLabel}
+                          </span>
+                          <span className="font-medium tabular-nums">
+                            {formatCurrency(inst.amount)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="q-po">Purchase order</Label>
+                  <Input
+                    id="q-po"
+                    value={meta.purchaseOrder}
+                    onChange={(e) => updateMeta({ purchaseOrder: e.target.value })}
+                    maxLength={60}
+                    placeholder="Customer's PO number"
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Shown on the quote and the invoice — editing it in either place updates both.
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="q-notes">Customer-facing notes</Label>
+                  <Textarea
+                    id="q-notes"
+                    value={meta.notes}
+                    onChange={(e) => updateMeta({ notes: e.target.value })}
+                    rows={3}
+                    placeholder="Shown on the quote."
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="q-internal">Internal notes</Label>
+                  <Textarea
+                    id="q-internal"
+                    value={meta.internalNotes}
+                    onChange={(e) => updateMeta({ internalNotes: e.target.value })}
+                    rows={2}
+                    placeholder="Not shown to the customer."
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="q-terms">Terms</Label>
+                  <Textarea
+                    id="q-terms"
+                    value={meta.terms}
+                    onChange={(e) => updateMeta({ terms: e.target.value })}
+                    rows={4}
+                    placeholder="Conditions printed on the quote (validity, deposit, artwork approval, etc.)."
+                  />
+                </div>
+              </CardContent>
+            </Card>
+          </ScrollColumn>
         </div>
 
         {/* Center: line items */}
-        <div className="min-w-0 flex-1 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold">Line items</h2>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button size="sm" className="gap-1.5">
-                  <Plus className="size-4" /> Add line item
-                  <ChevronDown className="size-3.5 opacity-60" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56">
-                <DropdownMenuItem onClick={() => setPickerOpen(true)}>Product…</DropdownMenuItem>
-                <DropdownMenuItem onClick={addCustom}>Custom item</DropdownMenuItem>
-                {refData.fees.length > 0 ? (
-                  <>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuLabel className="text-xs text-muted-foreground">
-                      Fees
-                    </DropdownMenuLabel>
-                    {refData.fees.map((fee) => (
-                      <DropdownMenuItem key={fee.id} onClick={() => addFee(fee)}>
-                        {fee.name}
-                      </DropdownMenuItem>
-                    ))}
-                  </>
-                ) : null}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-
+        <div className="min-w-0 flex-1 space-y-4 lg:pb-6">
           {lines.length === 0 ? (
             <Card>
               <CardContent className="flex flex-col items-center gap-3 py-12 text-center">
@@ -828,15 +849,17 @@ export function QuoteBuilder({ refData, org, quoteId, initial, existing, detailA
 
         {/* Right: totals + actions */}
         <div className="lg:w-80 lg:shrink-0">
-          <TotalsSidebar
-            lines={lines}
-            adjustments={adjustments}
-            onChange={updateAdjustments}
-            canSeeProfit={refData.canSeeProfit}
-            saving={saving}
-            onSaveDraft={() => persist(false)}
-            onSaveAndSend={() => persist(true)}
-          />
+          <ScrollColumn offsetTop={columnTop}>
+            <TotalsSidebar
+              lines={lines}
+              adjustments={adjustments}
+              onChange={updateAdjustments}
+              canSeeProfit={refData.canSeeProfit}
+              saving={saving}
+              onSaveDraft={() => persist(false)}
+              onSaveAndSend={() => persist(true)}
+            />
+          </ScrollColumn>
         </div>
       </div>
 
